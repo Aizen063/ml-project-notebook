@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 import joblib
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.preprocessing import StandardScaler
 from sklearn.impute import SimpleImputer
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
@@ -51,14 +51,19 @@ def preprocess_data(df):
         df.drop(columns=['Date'], inplace=True)
 
     # 2. Drop Target Leakage / Redundant columns
+    # Dropping AQI_Bucket (leakage) and City (unnecessary/location-agnostic)
+    cols_to_drop = []
     if 'AQI_Bucket' in df.columns:
-        print("Dropping 'AQI_Bucket' to avoid target leakage.")
-        df.drop(columns=['AQI_Bucket'], inplace=True)
+        cols_to_drop.append('AQI_Bucket')
+    if 'City' in df.columns:
+        cols_to_drop.append('City')
+
+    if cols_to_drop:
+        print(f"Dropping columns: {cols_to_drop}")
+        df.drop(columns=cols_to_drop, inplace=True)
 
     # 3. Handle missing Target
     # We cannot train or test if we don't have the target variable.
-    # The original notebook imputed missing targets or dropped them?
-    # Usually we drop rows with missing target.
     initial_shape = df.shape
     df.dropna(subset=['AQI'], inplace=True)
     print(f"Dropped {initial_shape[0] - df.shape[0]} rows with missing AQI.")
@@ -85,12 +90,10 @@ def main():
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
     # Identify feature types
-    # Note: 'Year' and 'Month' are numerical but could be categorical. Treating as numerical for now.
+    # With City removed, we likely only have numeric features.
     numeric_features = X.select_dtypes(include=[np.number]).columns
-    categorical_features = X.select_dtypes(include=['object', 'category']).columns
 
     print(f"Numeric features: {list(numeric_features)}")
-    print(f"Categorical features: {list(categorical_features)}")
 
     # Define Pipelines
 
@@ -100,19 +103,11 @@ def main():
         ('scaler', StandardScaler())
     ])
 
-    # Categorical: Impute with Mode -> OneHotEncode
-    # LabelEncoder is generally not suitable for nominal variables like 'City' in linear models or even trees
-    # if cardinality is manageable. OneHotEncoder is safer.
-    categorical_transformer = Pipeline(steps=[
-        ('imputer', SimpleImputer(strategy='most_frequent')),
-        ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=False))
-    ])
-
     # Combine
+    # Since we dropped categorical features (City), we only have numeric.
     preprocessor = ColumnTransformer(
         transformers=[
-            ('num', numeric_transformer, numeric_features),
-            ('cat', categorical_transformer, categorical_features)
+            ('num', numeric_transformer, numeric_features)
         ])
 
     # Full Pipeline
